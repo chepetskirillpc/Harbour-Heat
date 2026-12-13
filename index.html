@@ -197,4 +197,5 @@ let last=0;suit();
 (function loop(ms){requestAnimationFrame(loop);const dt=Math.min(.05,(ms-last)/1000||0);last=ms;
  if(running){update(dt,ms/1000);hud()}else{cam.position.set(Math.sin(ms/15000)*180,90,Math.cos(ms/15000)*180);cam.lookAt(0,0,0)}
  ren.render(scene,cam)})(0);
-</script></body></html>
+</script><script src="extras.js"></script>
+</body></html>
