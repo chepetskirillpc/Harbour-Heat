@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Harbor Heat</title>
+<style>
+body{margin:0;overflow:hidden;background:#123b4a;color:#fff6e0;font:15px/1.4 "Trebuchet MS",sans-serif}
+canvas{display:block}.p{position:fixed;background:#123b4aee;border:3px solid #ffb52e;border-radius:6px;padding:16px}
+#menu{inset:0;border:0;overflow:auto;display:flex;flex-direction:column;align-items:flex-start;padding:5vh 7vw;background:linear-gradient(100deg,#123b4af5 45%,#123b4a55)}
+h1{font:italic 900 clamp(44px,9vw,96px)/.9 Impact,sans-serif;margin:0 0 20px;color:#ffb52e;text-shadow:5px 5px #e2483d}
+button,input{font:inherit;padding:8px 14px;margin:4px 4px 4px 0;border-radius:4px;border:2px solid #ffb52e}
+button{background:#ffb52e;color:#123b4a;font-weight:bold;cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #fff}
+input[type=color]{padding:0;width:44px;height:32px;vertical-align:middle}
+#hud{top:10px;left:10px;max-width:340px;padding:10px}#map{position:fixed;right:10px;top:10px;border:3px solid #ffb52e;background:#333}
+#tip{bottom:70px;left:50%;transform:translateX(-50%);padding:8px 14px}#shop{top:50%;left:50%;transform:translate(-50%,-50%);min-width:250px}
+#chat{position:fixed;left:10px;bottom:10px;max-width:360px;text-shadow:1px 1px #000}[hidden]{display:none!important}
+#menu{box-sizing:border-box}
+#touch button{position:fixed;width:62px;height:62px;border-radius:50%;margin:0;padding:0;opacity:.85}
+#touch,#touch button,#stick,canvas{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#stick{position:fixed;left:calc(18px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));width:130px;height:130px;border-radius:50%;border:3px solid #ffb52e;background:#123b4a66}
+#knob{position:absolute;left:40px;top:40px;width:50px;height:50px;border-radius:50%;background:#ffb52e;pointer-events:none}
+.touch #tip{bottom:auto;top:45%;white-space:nowrap}.touch #chat{bottom:170px;pointer-events:none}.touch #say{position:fixed;top:40%;left:10px;pointer-events:auto}
+@media(max-width:700px),(max-height:500px){#hud{font-size:12px;max-width:46vw}#shop button{padding:5px 14px}}
+</style></head><body>
+<div id="hud" class="p" hidden></div><canvas id="map" hidden></canvas><div id="tip" class="p" hidden></div><div id="shop" class="p" hidden></div>
+<div id="chat"><div id="log"></div><input id="say" maxlength="80" placeholder="Message, then Enter" hidden></div>
+<div id="touch" hidden><div id="stick"><div id="knob"></div></div><button data-k="Space" style="right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom))">Jump</button><button data-k="KeyE" style="right:calc(90px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom))">Use</button><button data-k="KeyF" style="right:calc(18px + env(safe-area-inset-right));bottom:calc(94px + env(safe-area-inset-bottom))">Car</button><button data-k="KeyJ" style="right:calc(90px + env(safe-area-inset-right));bottom:calc(94px + env(safe-area-inset-bottom))">Job</button><button data-k="KeyT" style="right:calc(162px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom))">Chat</button><button data-k="KeyM" style="right:calc(162px + env(safe-area-inset-right));bottom:calc(94px + env(safe-area-inset-bottom))">Map</button><button data-k="KeyP" style="right:calc(18px + env(safe-area-inset-right));bottom:calc(166px + env(safe-area-inset-bottom))">Menu</button></div>
+<div id="menu" class="p">
+<h1>HARBOR<br>HEAT</h1>
+<label>Username <input id="name" maxlength="14"></label>
+<div>Skin <input type="color" id="skin" value="#e0a878"> Shirt <input type="color" id="shirt" value="#e2483d"> Pants <input type="color" id="pants" value="#27406b"> <label><input type="checkbox" id="hat"> Cap</label></div>
+<div><button id="story">Story mode</button><button id="free">Free roam</button></div>
+<div><button id="host">Host online game</button><input id="code" placeholder="Room code" maxlength="8" size="10"><button id="join">Join</button></div>
+<div><label>View distance <input type="range" id="view" min="200" max="900" value="500"></label> <button id="reset">Erase my save</button></div>
+<p id="msg"></p>
+<p>WASD move, Shift sprint, Space jump/brake, mouse look (click the game). E interact, F enter or leave a car, J side job, M big map, T chat, P menu. On a phone: left stick to move or drive (push to the edge to sprint), drag the screen to look, and use the round buttons.</p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),V=THREE;
+const touch=matchMedia('(pointer:coarse)').matches;if(touch)document.body.classList.add('touch');
+if(!document.exitPointerLock)document.exitPointerLock=()=>{};
+let save={money:100,hp:100,mission:0,speed:1};
+try{const s=JSON.parse(localStorage.hh);Object.assign(save,s.save);for(const k in s.look)$(k)[k=='hat'?'checked':'value']=s.look[k]}catch(e){}
+const store=()=>{try{const look={};for(const k of['name','skin','shirt','pants','view'])look[k]=$(k).value;look.hat=$('hat').checked;localStorage.hh=JSON.stringify({save,look})}catch(e){}};
+
+const scene=new V.Scene();scene.background=new V.Color('#8fd3e8');scene.fog=new V.Fog('#8fd3e8',100,500);
+const cam=new V.PerspectiveCamera(65,innerWidth/innerHeight,.1,1000),ren=new V.WebGLRenderer({antialias:true});
+ren.setSize(innerWidth,innerHeight);document.body.prepend(ren.domElement);
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)};
+scene.add(new V.HemisphereLight('#fff','#667',.9));const sun=new V.DirectionalLight('#ffe2b0',.6);sun.position.set(1,2,.5);scene.add(sun);
+const mats={},mat=c=>mats[c]||(mats[c]=new V.MeshLambertMaterial({color:c}));
+const geo=new V.BoxGeometry(1,1,1);
+function box(w,h,d,c,x,y,z,p=scene){const m=new V.Mesh(geo,mat(c));m.scale.set(w,h,d);m.position.set(x,y,z);p.add(m);return m}
+function label(t,p,y,s=8){const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');g.font='bold 34px sans-serif';g.textAlign='center';g.lineWidth=6;g.strokeText(t,128,44);g.fillStyle='#fff';g.fillText(t,128,44);const sp=new V.Sprite(new V.SpriteMaterial({map:new V.CanvasTexture(c)}));sp.scale.set(s,s/4,1);sp.position.y=y;p.add(sp);return sp}
+
+// World: seeded, so every player gets the same city
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const solids=[],parks=[];
+box(900,1,900,'#2a86a8',0,-1.6,0);box(624,1,624,'#8d9a8a',0,-.5,0);
+for(let i=0;i<=10;i++){const p=i*60-300;box(14,.1,614,'#3b3f46',p,.02,0);box(614,.1,14,'#3b3f46',0,.03,p);
+ for(let q=-294;q<300;q+=12){box(.4,.05,4,'#ffd45a',p,.1,q);box(4,.05,.4,'#ffd45a',q,.11,p)}}
+const shops=[{n:'Bite Stop',x:30,z:30,c:'#e2483d'},{n:'Threads',x:-90,z:90,c:'#9b5de5'},{n:'Motor Barn',x:150,z:-90,c:'#f08a24'},{n:'Sneaker Lab',x:-150,z:-150,c:'#1fab89'},{n:'Clinic',x:90,z:-210,c:'#eeeeee'}];
+const colors=['#f4a261','#e9c46a','#84a59d','#f28482','#8ecae6','#cdb4db','#b5838d','#adb5bd'];
+for(let i=0;i<10;i++)for(let j=0;j<10;j++){const cx=i*60-270,cz=j*60-270,shop=shops.find(s=>s.x==cx&&s.z==cz);
+ box(46,.15,46,'#b9b4a8',cx,.05,cz);
+ if(!shop&&rnd()<.13){parks.push([cx,cz]);box(38,.1,38,'#5da04e',cx,.15,cz);for(let t=0;t<8;t++){const x=cx-16+rnd()*32,z=cz-16+rnd()*32;box(.8,3,.8,'#7a5230',x,1.5,z);box(4,4,4,'#2f7d46',x,4.5,z);solids.push([x,z,.5,.5])}continue}
+ for(const dx of[-11,11])for(const dz of[-11,11]){const mine=shop&&dx<0&&dz>0,h=mine?7:8+rnd()*rnd()*(Math.hypot(cx,cz)<150?55:20),c=mine?shop.c:colors[rnd()*8|0];
+  box(18,h,18,c,cx+dx,h/2,cz+dz);for(let y=4;y<h-1;y+=4)box(18.2,1.4,18.2,'#35566b',cx+dx,y,cz+dz);solids.push([cx+dx,cz+dz,9,9])}
+ if(shop){shop.px=cx-11;shop.pz=cz+22;label(shop.n,scene,9,14).position.set(cx-11,9,cz+21);box(4,.2,3,shop.c,shop.px,.25,shop.pz-.5)}}
+const blocked=(x,z,r)=>Math.abs(x)>310||Math.abs(z)>310||solids.some(s=>Math.abs(x-s[0])<s[2]+r&&Math.abs(z-s[1])<s[3]+r);
+function move(o,dx,dz,r){let hit=false;if(!blocked(o.x+dx,o.z,r))o.x+=dx;else hit=true;if(!blocked(o.x,o.z+dz,r))o.z+=dz;else hit=true;return hit}
+
+function person(skin,shirt,pants,hat){const g=new V.Group();box(.9,1.1,.5,shirt,0,1.65,0,g);box(.6,.6,.6,skin,0,2.55,0,g);if(hat)box(.66,.2,.85,'#e2483d',0,2.9,.1,g);
+ const limb=(x,y,c)=>{const l=new V.Group();l.position.set(x,y,0);box(.3,1.1,.35,c,0,-.55,0,l);g.add(l);return l};
+ g.limbs=[limb(-.23,1.1,pants),limb(.23,1.1,pants),limb(.62,2.15,skin),limb(-.62,2.15,skin)];scene.add(g);return g}
+const walk=(g,t,a)=>g.limbs.forEach((l,i)=>l.rotation.x=Math.sin(t*9)*(i%3?-a:a));
+function car(c,police){const g=new V.Group();box(2.4,.8,4.8,c,0,.9,0,g);box(2.1,.7,2.3,'#bfe3ef',0,1.6,-.3,g);box(2.2,.15,2.1,c,0,2,-.3,g);for(const x of[-1.2,1.2])for(const z of[-1.6,1.6])box(.4,.9,.9,'#171717',x,.45,z,g);if(police){box(.8,.3,.5,'#2255ff',-.4,2.25,-.3,g);box(.8,.3,.5,'#ff2222',.4,2.25,-.3,g)}scene.add(g);return g}
+
+const P={x:0,z:8,y:0,vy:0,a:0,car:null};let me,yaw=0,pitch=.35;
+const peds=[...Array(70)].map(()=>({cx:(rnd()*10|0)*60-270,cz:(rnd()*10|0)*60-270,t:rnd()*176,s:2+rnd()*2,down:0,g:person('#d9a066',colors[rnd()*8|0],'#333')}));
+const traffic=[...Array(30)].map((_,i)=>({axis:i%2,line:(rnd()*11|0)*60-300,pos:rnd()*600-300,dir:i%4<2?1:-1,s:10+rnd()*6,g:car(colors[rnd()*8|0])}));
+const parked=[[8,20,'#e2483d'],[-52,20,'#ffd45a'],[68,-40,'#3a86ff'],[-128,80,'#222'],[188,200,'#fff']].map(([x,z,c])=>addCar(x,z,c));
+function addCar(x,z,c){const o={x,z,a:0,v:0,c,g:car(c)};o.g.position.set(x,0,z);return o}
+const mara=person('#8d5a3b','#ffb52e','#222');mara.position.set(-30,0,-8);label('Mara',mara,4,6);
+
+const M=[
+ {t:'Meet Mara on the sidewalk and press E',p:[[-30,-8]],talk:1,r:50,s:'Mara: New in town? Grab a burger at Bite Stop, then we talk.'},
+ {t:'Buy a burger at Bite Stop',p:[[19,52]],buy:'Burger',r:60,s:'Mara: Good. Now borrow a car. Someone is waiting at the east dock.'},
+ {t:'Drive to the east dock',p:[[240,240]],car:1,r:200,s:'Dock boss: Three of my parcels went missing. Find them.'},
+ {t:'Collect the 3 lost parcels',p:[[180,62],[-60,188],[-240,-8]],r:300,s:'Mara: Nice work. Think you can race? Bring wheels.'},
+ {t:'Race through 5 checkpoints',p:[[-240,60],[-120,60],[-120,-120],[60,-120],[60,0]],car:1,time:75,r:500,s:'Mara: Fast! But the cops noticed you.'},
+ {t:'Lose the heat: reach the safehouse',p:[[-270,-240]],heat:3,r:600,s:'Mara: Safe. One last thing, come see me.'},
+ {t:'Return to Mara',p:[[-30,-8]],talk:1,r:2000,s:'Mara: The harbor is yours now. Story complete!'}];
+let mode='free',step=0,timer=0,job=null,wanted=0,calm=0,cops=[],running=false,bigMap=false,keys={};
+const beacon=new V.Mesh(new V.CylinderGeometry(3,3,60,16,1,true),new V.MeshBasicMaterial({color:'#ffd45a',transparent:true,opacity:.35,side:2,depthWrite:false}));scene.add(beacon);
+const mission=()=>mode=='story'?M[save.mission]:null;
+const target=()=>job||mission()?.p[step];
+function say(t){const d=document.createElement('div');d.textContent=t;$('log').append(d);setTimeout(()=>d.remove(),9000)}
+function begin(){step=0;const m=mission();timer=m?.time||0;if(m?.heat){wanted=m.heat;calm=0}}
+function advance(){const m=mission();if(!m)return;timer=timer||0;if(++step<m.p.length)return;save.money+=m.r;save.mission++;say(m.s+' (+$'+m.r+')');wanted=0;store();begin()}
+
+// Shops
+const goods={'Bite Stop':[['Burger',10,()=>save.hp=Math.min(100,save.hp+35)],['Feast',25,()=>save.hp=100]],
+ 'Threads':[['New shirt',40,()=>dress('shirt')],['New pants',40,()=>dress('pants')],['Cap on/off',20,()=>{$('hat').checked^=1;dress()}]],
+ 'Motor Barn':[['Sports car',300,()=>parked.push(addCar(155,-68,'#ff2e88'))],['Super car',900,()=>{const c=addCar(161,-68,'#00e5c0');c.fast=1;parked.push(c)}]],
+ 'Sneaker Lab':[['Speed shoes',150,()=>save.speed=1.4]],'Clinic':[['Heal',30,()=>save.hp=100]]};
+function dress(k){if(k)$(k).value='#'+(Math.random()*0xffffff|0).toString(16).padStart(6,'0');suit();store()}
+function suit(){if(me)scene.remove(me);me=person($('skin').value,$('shirt').value,$('pants').value,$('hat').checked)}
+function openShop(s){document.exitPointerLock();const d=$('shop');d.hidden=false;d.textContent=s.n;
+ for(const[n,c,f]of[...goods[s.n],['Close',0,null]]){const b=document.createElement('button');b.style.display='block';b.textContent=c?n+' $'+c:n;d.append(b);
+  b.onclick=()=>{if(!f)return d.hidden=true;if(save.money<c)return say('Not enough money. Press J for a job.');save.money-=c;f();store();say('Bought: '+n);if(mission()?.buy==n)advance()}}}
+
+// Online: the host relays everyone's position
+let peer,conns=[],others={},myId=Math.random().toString(36).slice(2),sent=0;
+function send(d,skip){conns.forEach(c=>c!=skip&&c.open&&c.send(d))}
+function wire(c){conns.push(c);c.on('data',d=>{receive(d);if(peer.hosting)send(d,c)});c.on('close',()=>{conns=conns.filter(x=>x!=c);say('A connection closed')})}
+function receive(d){if(d.chat)return say(String(d.chat).slice(0,100));let o=others[d.id];const key=d.look.join()+d.car;
+ if(!o||o.key!=key){if(o)scene.remove(o.g);const g=d.car?car(d.car):person(...d.look);label(String(d.n).slice(0,14),g,4,6);o=others[d.id]={g,key}}
+ o.g.position.set(d.x,d.y,d.z);o.g.rotation.y=d.a;o.seen=Date.now()}
+function online(host){if(!window.Peer)return $('msg').textContent='Online library failed to load.';
+ const code=host?Math.random().toString(36).slice(2,7):$('code').value.trim().toLowerCase();if(!code)return $('msg').textContent='Enter the room code first.';
+ peer?.destroy();conns=[];$('msg').textContent='Connecting…';peer=host?new Peer('harborheat-'+code):new Peer();peer.hosting=host;
+ peer.on('error',e=>$('msg').textContent='Connection failed ('+e.type+'). Check the code and try again.');
+ peer.on('open',()=>{if(host){peer.on('connection',c=>{wire(c);say('A player joined')});$('code').value=code;say('Room code: '+code);start('free')}
+  else{const c=peer.connect('harborheat-'+code);c.on('open',()=>{wire(c);start('free');say('Joined room '+code)})}})}
+
+function start(m){mode=m;running=true;$('name').value=$('name').value.trim()||'Player'+(Math.random()*999|0);suit();cam.far=+$('view').value+200;cam.updateProjectionMatrix();scene.fog.far=+$('view').value;
+ $('menu').hidden=true;$('hud').hidden=$('map').hidden=false;job=null;wanted=0;begin();store()}
+$('story').onclick=()=>{if(save.mission>=M.length)save.mission=0;start('story')};$('free').onclick=()=>start('free');
+$('host').onclick=()=>online(true);$('join').onclick=()=>online(false);
+$('reset').onclick=()=>{save={money:100,hp:100,mission:0,speed:1};store();$('msg').textContent='Save erased.'};
+
+const near=(x,z,r)=>Math.hypot(P.x-x,P.z-z)<r;
+onkeydown=e=>{if(e.target.tagName=='INPUT'){if(e.target.id=='say'&&e.key=='Enter'){const t=e.target.value.trim();if(t){const m=$('name').value+': '+t;say(m);send({chat:m})}e.target.value='';e.target.hidden=true;e.target.blur()}return}
+ keys[e.code]=1;if(!running)return;
+ if(e.code=='KeyP'){document.exitPointerLock();$('menu').hidden=!$('menu').hidden}
+ if(e.code=='KeyM')bigMap=!bigMap;
+ if(e.code=='KeyT'){e.preventDefault();document.exitPointerLock();$('say').hidden=false;$('say').focus()}
+ if(e.code=='KeyF'){if(P.car){P.car.v=0;const a=P.car.a;P.car=null;move(P,Math.cos(a)*2.4,-Math.sin(a)*2.4,.5)}else{const c=parked.find(c=>near(c.x,c.z,5));if(c){P.car=c;P.y=0;yaw=c.a}}}
+ if(e.code=='KeyJ'){if(mission())return say('Side jobs are available in Free roam or after the story.');job=[(Math.random()*11|0)*60-300,(Math.random()*11|0)*60-300];job.pay=40+Math.hypot(job[0]-P.x,job[1]-P.z)/3|0;say('Delivery job: reach the beacon for $'+job.pay)}
+ if(e.code=='KeyE'&&!P.car){const s=shops.find(s=>near(s.px,s.pz,4)),m=mission();if(m?.talk&&near(...m.p[0],5))advance();else if(s)openShop(s);else if(peds.some(p=>near(p.g.position.x,p.g.position.z,3)))say(['Stranger: Nice day by the water.','Stranger: Motor Barn has fast cars.','Stranger: Do not mess with the cops.'][Math.random()*3|0])}};
+onkeyup=e=>keys[e.code]=0;onblur=()=>keys={};
+ren.domElement.onclick=()=>running&&!touch&&ren.domElement.requestPointerLock?.();
+onmousemove=e=>{if(document.pointerLockElement){yaw-=e.movementX*.003;pitch=Math.max(.05,Math.min(1.2,pitch+e.movementY*.002))}};
+
+function busted(why){const fine=Math.round(save.money*.2);save.money-=fine;save.hp=100;wanted=0;P.car=null;P.x=0;P.z=8;say(why+' You lost $'+fine+'.');if(mission()?.heat||mission()?.time)begin();store()}
+function update(dt,t){const k=c=>keys['Key'+c]?1:0;
+ if(P.car){const c=P.car,max=c.fast?55:36;c.v+=(k('W')*22-k('S')*22)*dt;c.v*=1-(keys.Space?3:.5)*dt;c.v=Math.max(-12,Math.min(max,c.v));
+  const turn=(k('A')-k('D'))*2*dt*Math.max(-1,Math.min(1,c.v/8));c.a+=turn;yaw+=turn;
+  if(move(c,Math.sin(c.a)*c.v*dt,Math.cos(c.a)*c.v*dt,1.6))c.v*=-.3;c.g.position.set(c.x,0,c.z);c.g.rotation.y=c.a;P.x=c.x;P.z=c.z;P.a=c.a}
+ else{const f=k('W')-k('S'),r=k('D')-k('A');if(f||r){const dx=Math.sin(yaw)*f-Math.cos(yaw)*r,dz=Math.cos(yaw)*f+Math.sin(yaw)*r,l=Math.hypot(dx,dz),s=(keys.ShiftLeft?15:8)*save.speed*dt;move(P,dx/l*s,dz/l*s,.5);P.a=Math.atan2(dx,dz)}
+  if(keys.Space&&!P.y)P.vy=9;P.vy-=25*dt;P.y=Math.max(0,P.y+P.vy*dt);if(!P.y)P.vy=0;walk(me,t,f||r?.8:0)}
+ me.visible=!P.car;me.position.set(P.x,P.y,P.z);me.rotation.y=P.a;
+ for(const p of peds){if(p.down>0){p.down-=dt;continue}p.t=(p.t+p.s*dt)%176;const s=p.t/44|0,u=p.t%44-22,q=[[u,-22],[22,u],[-u,22],[-22,-u]][s];
+  p.g.position.set(p.cx+q[0],0,p.cz+q[1]);p.g.rotation.set(0,[1.57,0,-1.57,3.14][s],0);walk(p.g,t+p.cx,.5);
+  if(P.car&&Math.abs(P.car.v)>8&&near(p.g.position.x,p.g.position.z,2.2)){p.down=8;p.g.rotation.x=-1.57;wanted=Math.min(3,wanted+1);calm=0}}
+ for(const c of traffic){const x=c.axis?c.pos:c.line-c.dir*3.5,z=c.axis?c.line+c.dir*3.5:c.pos;
+  if(!near(x+(c.axis?c.dir*4:0),z+(c.axis?0:c.dir*4),4))c.pos+=c.dir*c.s*dt;else if(!P.car)save.hp-=8*dt;
+  if(Math.abs(c.pos)>305)c.pos=-305*c.dir;c.g.position.set(x,0,z);c.g.rotation.y=c.axis?c.dir*1.57:(c.dir>0?0:3.14)}
+ while(cops.length<wanted){const o={x:Math.round(P.x/60)*60,z:P.z>0?P.z-150:P.z+150,g:car('#111',1)};cops.push(o)}
+ while(cops.length>wanted)scene.remove(cops.pop().g);
+ let close=false;for(const c of cops){const dx=P.x-c.x,dz=P.z-c.z,d=Math.hypot(dx,dz)||1,s=(17+wanted*3)*dt;if(d<60)close=true;
+  if(move(c,dx/d*s,dz/d*s,1))move(c,Math.sign(dz)*s,-Math.sign(dx)*s,1);c.g.position.set(c.x,0,c.z);c.g.rotation.y=Math.atan2(dx,dz);if(d<3){busted('Busted!');break}}
+ if(wanted&&!mission()?.heat){calm=close?0:calm+dt;if(calm>10){wanted=0;say('You lost the cops.')}}
+ if(save.hp<=0)busted('Knocked out!');
+ const m=mission(),g=target();
+ if(g){beacon.position.set(g[0],30,g[1]);if(near(g[0],g[1],6)){if(job){save.money+=job.pay;say('Delivered! +$'+job.pay);job=null;store()}else if(!m.talk&&!m.buy&&(!m.car||P.car))advance()}}
+ beacon.visible=!!target();
+ if(mission()?.time){timer-=dt;if(timer<=0){say('Too slow. Race restarted.');begin()}}
+ for(const id in others)if(Date.now()-others[id].seen>5000){scene.remove(others[id].g);delete others[id]}
+ if(conns.length&&(sent+=dt)>.08){sent=0;send({id:myId,n:$('name').value,look:[$('skin').value,$('shirt').value,$('pants').value,$('hat').checked],x:P.x,y:P.y,z:P.z,a:P.a,car:P.car?P.car.c:null})}
+ const dist=P.car?13:8;let d=dist;while(d>2&&blocked(P.x-Math.sin(yaw)*d*Math.cos(pitch),P.z-Math.cos(yaw)*d*Math.cos(pitch),.3))d-=.5;
+ cam.position.set(P.x-Math.sin(yaw)*d*Math.cos(pitch),P.y+2.5+d*Math.sin(pitch),P.z-Math.cos(yaw)*d*Math.cos(pitch));cam.lookAt(P.x,P.y+2.2,P.z)}
+
+function hud(){$('touch').hidden=!touch||!$('menu').hidden;const m=mission(),g=target();$('hud').textContent=$('name').value+' | $'+save.money+' | HP '+Math.ceil(save.hp)+' | Wanted '+('★'.repeat(wanted)||'none')+' | '+(m?m.t:job?'Make the delivery':'Free roam: press J for a job')+(m?.time?' ('+Math.ceil(timer)+'s)':'')+(g?' | '+Math.round(Math.hypot(g[0]-P.x,g[1]-P.z))+' m':'')+(Object.keys(others).length?' | Friends online: '+Object.keys(others).length:'');
+ const s=shops.find(s=>near(s.px,s.pz,4)),tip=P.car?'':parked.some(c=>near(c.x,c.z,5))?'F: get in':s?'E: enter '+s.n:m?.talk&&near(...m.p[0],5)?'E: talk':'';$('tip').hidden=!tip;$('tip').textContent=tip;
+ const c=$('map'),N=bigMap?Math.min(innerWidth,innerHeight)-30:touch?110:180;if(c.width!=N)c.width=c.height=N;const x=c.getContext('2d'),f=N/640,at=v=>(320-v)*f;x.clearRect(0,0,N,N);
+ x.fillStyle='#777';for(let i=0;i<=10;i++){const p=at(i*60-300);x.fillRect(p-1,at(300),3,600*f);x.fillRect(at(300),p-1,600*f,3)}
+ const dot=(a,b,col,r=3)=>{x.fillStyle=col;x.fillRect(at(a)-r,at(b)-r,r*2,r*2)};
+ parks.forEach(p=>dot(...p,'#5da04e',20*f));shops.forEach(s=>{dot(s.px,s.pz,s.c,4);if(bigMap){x.fillStyle='#fff';x.fillText(s.n,at(s.px)+6,at(s.pz))}});
+ parked.forEach(c=>dot(c.x,c.z,'#8ecae6',2));cops.forEach(c=>dot(c.x,c.z,'#36f'));for(const i in others)dot(others[i].g.position.x,others[i].g.position.z,'#f0f',4);if(g)dot(g[0],g[1],'#ffd45a',5);dot(P.x,P.z,'#fff',4)}
+// Touch: the stick presses the same keys as a keyboard
+let stickId=null,lookId=null,lx=0,ly=0;const st=$('stick');
+function steer(e){const b=st.getBoundingClientRect();let x=(e.clientX-b.left-65)/50,y=(e.clientY-b.top-65)/50;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}
+ $('knob').style.transform=`translate(${x*40}px,${y*40}px)`;keys.KeyW=y<-.3;keys.KeyS=y>.3;keys.KeyA=x<-.35;keys.KeyD=x>.35;keys.ShiftLeft=l>1.15}
+function release(){stickId=null;$('knob').style.transform='';keys.KeyW=keys.KeyS=keys.KeyA=keys.KeyD=keys.ShiftLeft=0}
+st.onpointerdown=e=>{stickId=e.pointerId;st.setPointerCapture(stickId);steer(e)};
+st.onpointermove=e=>{if(e.pointerId==stickId)steer(e)};st.onpointerup=st.onpointercancel=release;
+const cv=ren.domElement;
+cv.onpointerdown=e=>{if(touch&&lookId===null){lookId=e.pointerId;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(lookId)}};
+cv.onpointermove=e=>{if(e.pointerId!=lookId)return;yaw-=(e.clientX-lx)*.007;pitch=Math.max(.05,Math.min(1.2,pitch+(e.clientY-ly)*.004));lx=e.clientX;ly=e.clientY};
+cv.onpointerup=cv.onpointercancel=e=>{if(e.pointerId==lookId)lookId=null};
+for(const b of document.querySelectorAll('#touch button')){const code=b.dataset.k;
+ if(code=='Space'){b.onpointerdown=()=>keys.Space=1;b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys.Space=0}
+ else b.onclick=()=>{onkeydown({code,target:document.body,preventDefault(){}});keys[code]=0}}
+$('map').onclick=()=>bigMap=!bigMap;
+let last=0;suit();
+(function loop(ms){requestAnimationFrame(loop);const dt=Math.min(.05,(ms-last)/1000||0);last=ms;
+ if(running){update(dt,ms/1000);hud()}else{cam.position.set(Math.sin(ms/15000)*180,90,Math.cos(ms/15000)*180);cam.lookAt(0,0,0)}
+ ren.render(scene,cam)})(0);
+</script></body></html>
